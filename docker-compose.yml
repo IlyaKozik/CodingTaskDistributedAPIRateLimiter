@@ -6,6 +6,14 @@ services:
   api2: *api
   api3: *api
 
+  # The API services have no depends_on: starting an instance must not start Redis.
+  redis:
+    image: redis:8
+    # Nothing is saved to disk: every restart gives every key a new limit.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    restart: unless-stopped
+    networks: [internal]
+
   haproxy:
     image: haproxy:3.4
     ports: ["8080:8080"]
