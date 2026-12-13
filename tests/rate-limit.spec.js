@@ -15,6 +15,35 @@ test('simultaneous requests: exactly 100 of 300 are admitted', async ({ request 
   expect(responses.filter((r) => r.status() === 429)).toHaveLength(200);
 });
 
+for (const [key, limit] of [['free-key-2', 10], ['pro-key-2', 100]]) {
+  test(`rolling limit with ${key}: never more than ${limit} admitted within 1 s`, async ({ request }) => {
+    await sleep(1100);
+    const start = performance.now();
+    const send = async (round) => {
+      const sent = performance.now();
+      const response = await get(request, key);
+      return { round, status: response.status(), sent, done: performance.now() };
+    };
+    const calls = [];
+    // Uneven rounds of 2.4 s, so that they start at different points of the clock second.
+    for (let round = 0; round < 4; round++) {
+      for (const [at, count] of [[0, limit / 2], [800, limit / 2], [1200, limit]]) {
+        await sleep(Math.max(0, start + round * 2400 + at - performance.now()));
+        calls.push(...Array.from({ length: count }, () => send(round)));
+      }
+    }
+    const admitted = (await Promise.all(calls)).filter((c) => c.status === 200);
+    expect(new Set(admitted.map((c) => c.round)).size, 'rounds with admitted requests').toBe(4);
+
+    // For each admitted request: time from its send until limit + 1 requests sent from then on were answered.
+    const spans = admitted.map((first) => {
+      const done = admitted.filter((c) => c.sent >= first.sent).map((c) => c.done).sort((a, b) => a - b);
+      return (done[limit] ?? Infinity) - first.sent;
+    });
+    expect(Math.min(...spans), `shortest span in ms of ${limit + 1} admitted requests`).toBeGreaterThanOrEqual(1000);
+  });
+}
+
 test('retry: a request after Retry-After succeeds', async ({ request }) => {
   await sleep(1100);
   const responses = await Promise.all(Array.from({ length: 11 }, () => get(request, 'free-key-3')));
