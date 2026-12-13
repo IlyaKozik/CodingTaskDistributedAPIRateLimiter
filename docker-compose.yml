@@ -1,0 +1,18 @@
+services:
+  # No shared image name: parallel builds writing one name can fail.
+  api1: &api
+    build: ./src/RateLimiter.Api
+    networks: [internal]
+  api2: *api
+  api3: *api
+
+  haproxy:
+    image: haproxy:3.4
+    ports: ["8080:8080"]
+    volumes: ["./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"]
+    networks: [public, internal]
+
+networks:
+  public:
+  internal:
+    internal: true
